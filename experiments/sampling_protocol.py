@@ -10,6 +10,10 @@ import numpy as np
 
 from datasets.sampling import ParameterSpec
 
+from evaluation.sampling_quality import (
+    evaluate_sampling_quality,
+)
+
 from experiments.sampling_study import (
     SUPPORTED_METHODS,
     SamplingRun,
@@ -406,6 +410,12 @@ def iter_sampling_results(
         result = evaluate_sampling_run(
             configuration=run,
             specifications=specifications,
+        )
+
+        result["sampling_quality"] = (
+            evaluate_sampling_quality(
+                result["unit_samples"]
+            )
         )
 
         if verify_reproducibility:
