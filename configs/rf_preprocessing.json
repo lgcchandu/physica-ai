@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.0",
+  "experiment_id": "RF-PREPROCESSING-V1",
+  "source_experiment": "RF-DATASET-V1",
+  "feature_sets": [
+    "raw",
+    "log",
+    "physics"
+  ],
+  "default_feature_set": "physics",
+  "normalization": {
+    "method": "standardization",
+    "fit_scope": "training_only",
+    "dtype": "float64",
+    "variance_ddof": 0
+  },
+  "targets": {
+    "representation": "real_imaginary",
+    "channel_order": [
+      "S11_real",
+      "S11_imag",
+      "S12_real",
+      "S12_imag",
+      "S21_real",
+      "S21_imag",
+      "S22_real",
+      "S22_imag"
+    ],
+    "dtype": "float32",
+    "reference_dtype": "complex128",
+    "normalize": false
+  },
+  "dataloader": {
+    "batch_size": 64,
+    "seed": 42,
+    "num_workers": 0,
+    "drop_last": false
+  },
+  "visualization": {
+    "seed": 42,
+    "formats": [
+      "png",
+      "pdf"
+    ],
+    "analysis_scope": "training_only"
+  },
+  "validation": {
+    "normalized_mean_tolerance": 1e-10,
+    "normalized_std_tolerance": 1e-10,
+    "target_reconstruction_tolerance": 1e-7,
+    "require_complete_batch_coverage": true,
+    "require_serialization_roundtrip": true,
+    "require_partition_isolation": true,
+    "require_deterministic_order": true
+  }
+}
