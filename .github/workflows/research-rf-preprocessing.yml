@@ -88,18 +88,43 @@ jobs:
           python -m pytest -v \
             --junitxml=artifacts/pytest-report.xml
 
-      - name: Reproduce RF source datasets
-        env:
-          EXPERIMENT_MODE: ${{ inputs.experiment_mode }}
+      - name: Generate pilot RF source datasets
+        if: ${{ inputs.experiment_mode == 'pilot' }}
         run: |
-          if [ "$EXPERIMENT_MODE" = "pilot" ]; then
-            python -m experiments.generate_rf_datasets \
-              --pilot \
-              --output-dir source_data/rf_datasets
-          else
-            python -m experiments.generate_rf_datasets \
-              --output-dir source_data/rf_datasets
-          fi
+          python -m experiments.generate_rf_datasets \
+            --pilot \
+            --output-dir source_data/rf_datasets
+
+      - name: Retrieve frozen full RF benchmark
+        if: ${{ inputs.experiment_mode == 'full' }}
+        env:
+          DATASET_URL: https://github.com/lgcchandu/physica-ai/releases/download/rf-dataset-v1.0.0/physica-ai-rf-dataset-full.zip
+          DATASET_SHA256: 6610beeec36ba2bcdfa3d9bbd108b6600130e6c1d8a4eb4470a4467d355162b1
+        run: |
+          mkdir -p source_data
+          mkdir -p artifacts/source_download
+
+          curl --fail --location \
+            --retry 3 \
+            --output source_data/rf-dataset.zip \
+            "$DATASET_URL"
+
+          echo "$DATASET_SHA256  source_data/rf-dataset.zip" \
+            | sha256sum --check
+
+          unzip -t source_data/rf-dataset.zip
+
+          unzip -q source_data/rf-dataset.zip \
+            "rf_datasets/*" \
+            -d source_data
+
+          test -f source_data/rf_datasets/in_distribution/manifest.json
+
+          sha256sum source_data/rf-dataset.zip \
+            > artifacts/source_download/sha256.txt
+
+          printf '%s\n' "$DATASET_URL" \
+            > artifacts/source_download/url.txt
 
       - name: Verify source datasets
         run: |
