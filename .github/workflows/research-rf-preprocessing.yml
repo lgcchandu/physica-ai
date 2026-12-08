@@ -1,0 +1,157 @@
+name: PhysicaAI RF Preprocessing
+
+on:
+  workflow_dispatch:
+    inputs:
+      experiment_mode:
+        description: "RF preprocessing experiment mode"
+        required: true
+        default: pilot
+        type: choice
+        options:
+          - pilot
+          - full
+
+permissions:
+  contents: read
+
+jobs:
+  rf-preprocessing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      PYTHONHASHSEED: "0"
+      MPLBACKEND: Agg
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install \
+            torch==2.6.0 \
+            --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install scientific dependencies
+        run: |
+          python -m pip install \
+            numpy==1.26.4 \
+            scipy==1.13.1 \
+            pandas==2.2.3 \
+            scikit-learn==1.5.2 \
+            matplotlib==3.9.2 \
+            scikit-rf==1.6.2 \
+            pytest==8.3.5 \
+            PyYAML==6.0.2 \
+            psutil==6.1.1
+
+          python -m pip install -e .
+          python -m pip check
+
+      - name: Record experimental environment
+        run: |
+          mkdir -p artifacts/environment
+
+          python --version \
+            > artifacts/environment/python.txt
+
+          python -m pip freeze \
+            > artifacts/environment/dependencies.txt
+
+          git rev-parse HEAD \
+            > artifacts/environment/git_commit.txt
+
+          lscpu \
+            > artifacts/environment/cpu.txt
+
+          uname -a \
+            > artifacts/environment/platform.txt
+
+          free -h \
+            > artifacts/environment/memory.txt
+
+          df -h \
+            > artifacts/environment/storage.txt
+
+      - name: Run regression tests
+        run: |
+          python -m pytest -v \
+            --junitxml=artifacts/pytest-report.xml
+
+      - name: Reproduce RF source datasets
+        env:
+          EXPERIMENT_MODE: ${{ inputs.experiment_mode }}
+        run: |
+          if [ "$EXPERIMENT_MODE" = "pilot" ]; then
+            python -m experiments.generate_rf_datasets \
+              --pilot \
+              --output-dir source_data/rf_datasets
+          else
+            python -m experiments.generate_rf_datasets \
+              --output-dir source_data/rf_datasets
+          fi
+
+      - name: Verify source datasets
+        run: |
+          python -m experiments.verify_rf_datasets \
+            --input-dir source_data/rf_datasets
+
+      - name: Run RF preprocessing experiment
+        env:
+          EXPERIMENT_MODE: ${{ inputs.experiment_mode }}
+        run: |
+          if [ "$EXPERIMENT_MODE" = "pilot" ]; then
+            python -m experiments.preprocess_rf_dataset \
+              --pilot \
+              --dataset-root source_data/rf_datasets \
+              --output-dir artifacts/rf_preprocessing
+          else
+            python -m experiments.preprocess_rf_dataset \
+              --dataset-root source_data/rf_datasets \
+              --output-dir artifacts/rf_preprocessing
+          fi
+
+      - name: Verify preprocessing artifacts
+        run: |
+          python -m experiments.verify_rf_preprocessing \
+            --dataset-root source_data/rf_datasets \
+            --input-dir artifacts/rf_preprocessing
+
+      - name: Preserve source provenance
+        if: always()
+        run: |
+          mkdir -p artifacts/source_provenance
+
+          if [ -d source_data/rf_datasets ]; then
+            cd source_data/rf_datasets
+
+            find . -type f -name "*.json" \
+              -exec cp --parents {} \
+              ../../artifacts/source_provenance/ \;
+          fi
+
+      - name: Record artifact sizes
+        if: always()
+        run: |
+          du -ah artifacts | sort -h \
+            > artifacts/artifact_sizes.txt
+
+      - name: Upload preprocessing research artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: physica-ai-rf-preprocessing-${{ inputs.experiment_mode }}
+          path: artifacts/
+          retention-days: 30
+          compression-level: 6
+          if-no-files-found: error
