@@ -1,0 +1,178 @@
+{
+  "schema_version": "1.0",
+  "experiment_id": "P02",
+  "experiment_name": "RF Sampling Comparison and Numerical Sensitivity",
+  "measurement_type": "numerical_simulation",
+  "base_dataset_config": "configs/rf_dataset.json",
+  "sampling_comparison": {
+    "enabled": true,
+    "methods": [
+      "uniform",
+      "latin_hypercube",
+      "sobol"
+    ],
+    "sample_budgets": [
+      64,
+      128,
+      256,
+      512,
+      1024,
+      2048,
+      4096
+    ],
+    "seeds": [
+      42,
+      43,
+      44,
+      45,
+      46
+    ],
+    "dimensions": 3,
+    "scramble": true,
+    "evaluation_space": "unit_hypercube",
+    "metrics": [
+      "centered_discrepancy",
+      "duplicate_count",
+      "marginal_stratification_error",
+      "minimum_nearest_neighbor_distance",
+      "mean_nearest_neighbor_distance",
+      "nearest_neighbor_distance_std",
+      "nearest_neighbor_distance_cv",
+      "mean_probe_distance",
+      "maximum_probe_distance",
+      "p95_probe_distance"
+    ],
+    "coverage_probe_count": 16384,
+    "coverage_probe_seed": 2026,
+    "coverage_probe_method": "sobol"
+  },
+  "frequency_convergence": {
+    "enabled": true,
+    "design_sampling_method": "sobol",
+    "design_count_per_seed": 16,
+    "seeds": [
+      42,
+      43,
+      44,
+      45,
+      46
+    ],
+    "topologies": [
+      "lowpass",
+      "highpass",
+      "bandpass"
+    ],
+    "reference_impedance_ohm": 50.0,
+    "frequency_min_hz": 1000000.0,
+    "frequency_max_hz": 1000000000.0,
+    "frequency_spacing": "logarithmic",
+    "frequency_points": [
+      51,
+      101,
+      201,
+      401,
+      801,
+      1601,
+      3201
+    ],
+    "reference_frequency_points": 12801,
+    "interpolation_coordinate": "log_frequency",
+    "interpolation_method": "linear",
+    "interpolation_representation": "real_imag",
+    "metrics": [
+      "maximum_absolute_error",
+      "mean_absolute_error",
+      "root_mean_squared_error",
+      "relative_l2_error"
+    ]
+  },
+  "parameter_sensitivity": {
+    "enabled": true,
+    "design_sampling_method": "sobol",
+    "design_count_per_seed": 16,
+    "seeds": [
+      42,
+      43,
+      44,
+      45,
+      46
+    ],
+    "parameters": [
+      "resistance_ohm",
+      "inductance_h",
+      "capacitance_f"
+    ],
+    "topologies": [
+      "lowpass",
+      "highpass",
+      "bandpass"
+    ],
+    "reference_impedance_ohm": 50.0,
+    "frequency_min_hz": 1000000.0,
+    "frequency_max_hz": 1000000000.0,
+    "frequency_points": 201,
+    "derivative_method": "central_log_parameter_difference",
+    "relative_step_sizes": [
+      0.01,
+      0.001,
+      0.0001
+    ],
+    "reference_step_size": 0.00001,
+    "metrics": [
+      "maximum_absolute_sensitivity",
+      "mean_absolute_sensitivity",
+      "root_mean_squared_sensitivity",
+      "derivative_relative_l2_error"
+    ]
+  },
+  "statistical_analysis": {
+    "aggregation_unit": "seed",
+    "summary_statistics": [
+      "mean",
+      "median",
+      "standard_deviation",
+      "minimum",
+      "maximum"
+    ],
+    "paired_comparisons": true,
+    "report_per_seed_results": true,
+    "report_effect_sizes": true
+  },
+  "validation": {
+    "require_finite_values": true,
+    "require_unique_samples": true,
+    "require_matched_sampling_budgets": true,
+    "require_matched_frequency_designs": true,
+    "require_matched_sensitivity_designs": true,
+    "physical_tolerance": 1e-9,
+    "response_dtype": "complex128"
+  },
+  "pilot": {
+    "sample_budgets": [
+      64,
+      128
+    ],
+    "seeds": [
+      42,
+      43
+    ],
+    "coverage_probe_count": 1024,
+    "design_count_per_seed": 2,
+    "frequency_points": [
+      51,
+      101,
+      201
+    ],
+    "reference_frequency_points": 801,
+    "sensitivity_frequency_points": 51
+  },
+  "reproducibility": {
+    "preserve_raw_sampling_coordinates": true,
+    "preserve_per_seed_metrics": true,
+    "preserve_experimental_configuration": true,
+    "preserve_environment_information": true,
+    "preserve_git_commit": true,
+    "preserve_artifact_fingerprints": true,
+    "modify_frozen_benchmark": false
+  }
+}
