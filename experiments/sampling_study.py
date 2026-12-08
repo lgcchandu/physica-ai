@@ -19,7 +19,22 @@ from datasets.sampling import (
 SUPPORTED_METHODS = (
     "uniform",
     "latin_hypercube",
+    "sobol",
 )
+
+
+def is_power_of_two(value: int) -> bool:
+    """Return whether a positive integer is a power of two."""
+
+    if isinstance(value, (bool, np.bool_)):
+        return False
+
+    if not isinstance(value, (int, np.integer)):
+        return False
+
+    value = int(value)
+
+    return value > 0 and (value & (value - 1)) == 0
 
 
 @dataclass(frozen=True)
@@ -44,7 +59,7 @@ class SamplingRun:
             ("seed", self.seed, 0),
         ):
             if (
-                isinstance(value, bool)
+                isinstance(value, (bool, np.bool_))
                 or not isinstance(value, (int, np.integer))
                 or value < minimum
             ):
@@ -54,6 +69,15 @@ class SamplingRun:
 
         if not isinstance(self.scramble, bool):
             raise ValueError("scramble must be boolean")
+
+        if (
+            self.method == "sobol"
+            and not is_power_of_two(self.sample_count)
+        ):
+            raise ValueError(
+                "Sobol sampling requires a power-of-two "
+                "sample count for P02"
+            )
 
     @property
     def run_id(self) -> str:
@@ -340,4 +364,61 @@ def verify_sampling_reproducibility(
         "exact_array_match": exact_match,
         "fingerprint_match": first_hash == second_hash,
         "passed": exact_match and first_hash == second_hash,
+    }
+
+
+def verify_sobol_nested_prefix(
+    configuration: SamplingRun,
+) -> dict:
+    """Check nested Sobol sequences at consecutive dyadic budgets."""
+
+    if configuration.method != "sobol":
+        raise ValueError(
+            "Nested-prefix verification requires Sobol sampling"
+        )
+
+    smaller_samples = generate_sampling_run(configuration)
+
+    larger_configuration = SamplingRun(
+        method="sobol",
+        sample_count=configuration.sample_count * 2,
+        dimensions=configuration.dimensions,
+        seed=configuration.seed,
+        scramble=configuration.scramble,
+    )
+
+    larger_samples = generate_sampling_run(
+        larger_configuration
+    )
+
+    prefix = larger_samples[
+        :configuration.sample_count
+    ]
+
+    smaller_hash = sampling_fingerprint(smaller_samples)
+    prefix_hash = sampling_fingerprint(prefix)
+
+    exact_match = bool(
+        np.array_equal(smaller_samples, prefix)
+    )
+
+    return {
+        "method": "sobol",
+        "seed": int(configuration.seed),
+        "dimensions": int(configuration.dimensions),
+        "scramble": configuration.scramble,
+        "smaller_sample_count": int(
+            configuration.sample_count
+        ),
+        "larger_sample_count": int(
+            larger_configuration.sample_count
+        ),
+        "smaller_sha256": smaller_hash,
+        "larger_prefix_sha256": prefix_hash,
+        "exact_prefix_match": exact_match,
+        "fingerprint_match": smaller_hash == prefix_hash,
+        "passed": (
+            exact_match
+            and smaller_hash == prefix_hash
+        ),
     }
