@@ -16,7 +16,10 @@ from datasets.sampling import (
 )
 
 
-SUPPORTED_METHODS = ("uniform",)
+SUPPORTED_METHODS = (
+    "uniform",
+    "latin_hypercube",
+)
 
 
 @dataclass(frozen=True)
@@ -111,6 +114,81 @@ def validate_unit_samples(
     return array
 
 
+def marginal_stratification_metrics(
+    samples: np.ndarray,
+) -> dict:
+    """Measure occupancy of equal-width marginal strata."""
+
+    array = np.asarray(samples)
+
+    if array.ndim != 2:
+        raise ValueError("Samples must be a two-dimensional array")
+
+    sample_count, dimensions = array.shape
+
+    if sample_count < 2 or dimensions < 1:
+        raise ValueError("Insufficient samples or dimensions")
+
+    array = validate_unit_samples(
+        samples=array,
+        sample_count=sample_count,
+        dimensions=dimensions,
+    )
+
+    occupancy = np.zeros(
+        (dimensions, sample_count),
+        dtype=np.int64,
+    )
+
+    strata = np.minimum(
+        np.floor(array * sample_count).astype(np.int64),
+        sample_count - 1,
+    )
+
+    for dimension in range(dimensions):
+        occupancy[dimension] = np.bincount(
+            strata[:, dimension],
+            minlength=sample_count,
+        )
+
+    empty_counts = np.sum(occupancy == 0, axis=1)
+    multiple_counts = np.sum(occupancy > 1, axis=1)
+
+    absolute_deviation = np.abs(occupancy - 1)
+
+    dimension_errors = np.mean(
+        absolute_deviation,
+        axis=1,
+    )
+
+    return {
+        "sample_count": int(sample_count),
+        "dimensions": int(dimensions),
+        "strata_per_dimension": int(sample_count),
+        "expected_samples_per_stratum": 1,
+        "empty_strata_per_dimension": empty_counts.tolist(),
+        "multiply_occupied_strata_per_dimension": (
+            multiple_counts.tolist()
+        ),
+        "total_empty_strata": int(np.sum(empty_counts)),
+        "total_multiply_occupied_strata": int(
+            np.sum(multiple_counts)
+        ),
+        "maximum_stratum_occupancy": int(
+            np.max(occupancy)
+        ),
+        "stratification_error_per_dimension": (
+            dimension_errors.tolist()
+        ),
+        "marginal_stratification_error": float(
+            np.mean(absolute_deviation)
+        ),
+        "perfect_marginal_stratification": bool(
+            np.all(occupancy == 1)
+        ),
+    }
+
+
 def sampling_fingerprint(
     samples: np.ndarray,
 ) -> str:
@@ -159,11 +237,25 @@ def generate_sampling_run(
         scramble=configuration.scramble,
     )
 
-    return validate_unit_samples(
+    samples = validate_unit_samples(
         samples=samples,
         sample_count=configuration.sample_count,
         dimensions=configuration.dimensions,
     )
+
+    if configuration.method == "latin_hypercube":
+        stratification = marginal_stratification_metrics(
+            samples
+        )
+
+        if not stratification[
+            "perfect_marginal_stratification"
+        ]:
+            raise ValueError(
+                "Latin hypercube marginal stratification failed"
+            )
+
+    return samples
 
 
 def evaluate_sampling_run(
@@ -174,13 +266,19 @@ def evaluate_sampling_run(
 
     unit_samples = generate_sampling_run(configuration)
 
+    metrics = sampling_metrics(unit_samples)
+
+    metrics.update(
+        marginal_stratification_metrics(unit_samples)
+    )
+
     result = {
         "configuration": configuration.snapshot(),
         "unit_samples": unit_samples,
         "unit_samples_sha256": sampling_fingerprint(
             unit_samples
         ),
-        "metrics": sampling_metrics(unit_samples),
+        "metrics": metrics,
     }
 
     if specifications is not None:
