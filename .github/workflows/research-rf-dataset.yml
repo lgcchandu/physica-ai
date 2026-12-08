@@ -1,0 +1,114 @@
+name: PhysicaAI RF Dataset Generation
+
+on:
+  workflow_dispatch:
+    inputs:
+      experiment_mode:
+        description: "Select dataset generation mode"
+        required: true
+        default: "pilot"
+        type: choice
+        options:
+          - pilot
+          - full
+
+permissions:
+  contents: read
+
+jobs:
+  rf-dataset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      PYTHONHASHSEED: "0"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install scientific dependencies
+        run: |
+          python -m pip install --upgrade pip
+
+          python -m pip install \
+            numpy==1.26.4 \
+            scipy==1.13.1 \
+            pandas==2.2.3 \
+            scikit-rf==1.6.2 \
+            pytest==8.3.5
+
+          python -m pip install -e .
+          python -m pip check
+
+      - name: Capture experimental environment
+        run: |
+          mkdir -p artifacts/environment
+
+          python --version \
+            > artifacts/environment/python.txt
+
+          python -m pip freeze \
+            > artifacts/environment/dependencies.txt
+
+          git rev-parse HEAD \
+            > artifacts/environment/git_commit.txt
+
+          lscpu \
+            > artifacts/environment/cpu.txt
+
+          uname -a \
+            > artifacts/environment/platform.txt
+
+          df -h \
+            > artifacts/environment/storage.txt
+
+      - name: Execute regression tests
+        run: |
+          python -m pytest -v \
+            --junitxml=artifacts/pytest-report.xml
+
+      - name: Generate RF datasets
+        env:
+          EXPERIMENT_MODE: ${{ inputs.experiment_mode }}
+        run: |
+          if [ "$EXPERIMENT_MODE" = "pilot" ]; then
+
+            python -m experiments.generate_rf_datasets \
+              --pilot \
+              --output-dir artifacts/rf_datasets
+
+          else
+
+            python -m experiments.generate_rf_datasets \
+              --output-dir artifacts/rf_datasets
+
+          fi
+
+      - name: Verify saved dataset artifacts
+        run: |
+          python -m experiments.verify_rf_datasets \
+            --input-dir artifacts/rf_datasets
+
+      - name: Report artifact storage
+        if: always()
+        run: |
+          du -ah artifacts | sort -h | tail -30
+
+      - name: Upload dataset artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: physica-ai-rf-dataset-${{ inputs.experiment_mode }}
+          path: artifacts/
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: warn
