@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0",
+  "dataset_id": "physica_rf_v1",
+  "domain": "rf",
+  "measurement_type": "numerical_simulation",
+  "seed": 42,
+  "sampling": {
+    "method": "sobol",
+    "sample_count": 4096,
+    "scramble": true
+  },
+  "parameters": {
+    "resistance_ohm": {
+      "minimum": 1.0,
+      "maximum": 100.0,
+      "scale": "linear",
+      "unit": "ohm"
+    },
+    "inductance_h": {
+      "minimum": 1e-8,
+      "maximum": 5e-7,
+      "scale": "linear",
+      "unit": "H"
+    },
+    "capacitance_f": {
+      "minimum": 1e-11,
+      "maximum": 5e-10,
+      "scale": "linear",
+      "unit": "F"
+    }
+  },
+  "simulation": {
+    "topologies": [
+      "lowpass",
+      "highpass",
+      "bandpass"
+    ],
+    "reference_impedance_ohm": 50.0,
+    "frequency_min_hz": 1000000.0,
+    "frequency_max_hz": 1000000000.0,
+    "frequency_points": 201,
+    "frequency_spacing": "logarithmic",
+    "response_dtype": "complex128"
+  },
+  "splitting": {
+    "strategy": "parameter_set",
+    "seed": 43,
+    "train_fraction": 0.7,
+    "validation_fraction": 0.15,
+    "test_fraction": 0.15
+  },
+  "validation": {
+    "physical_tolerance": 1e-9,
+    "require_finite_values": true,
+    "require_unique_parameter_sets": true,
+    "require_passivity": true,
+    "require_reciprocity": true,
+    "require_port_power_consistency": true
+  }
+}
