@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "experiment_id": "RF-DATASET-V1",
+  "source_commit": "17be14e73840aa2d47a5732260837526641ed3b1",
+  "datasets": {
+    "in_distribution": {
+      "design_count": 4096,
+      "response_count": 12288,
+      "evaluation_only": false,
+      "sha256": "2a562111f595a156bd662c17c61e54af34017e3887f56243e6df3c12a01e656e"
+    },
+    "ood_resistance": {
+      "design_count": 512,
+      "response_count": 1536,
+      "evaluation_only": true,
+      "sha256": "fb494de0658fe7d8d97c52e0a25357568f28a4b65ba0a84c9fc32a5fb276f1aa"
+    },
+    "ood_inductance": {
+      "design_count": 512,
+      "response_count": 1536,
+      "evaluation_only": true,
+      "sha256": "67026c352802be6286564cc6a5ed2539c493d63b319f2793c3136587c4219ab8"
+    },
+    "ood_capacitance": {
+      "design_count": 512,
+      "response_count": 1536,
+      "evaluation_only": true,
+      "sha256": "e833774e57179c951abb0b56b134fae105ef29d20d8fdb39f9d71465685957c2"
+    },
+    "ood_joint": {
+      "design_count": 512,
+      "response_count": 1536,
+      "evaluation_only": true,
+      "sha256": "53b1d80782e1db7d574902749dc57a67f11668cdf640d84affb6c426360a98bc"
+    }
+  }
+}
