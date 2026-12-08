@@ -1,0 +1,241 @@
+name: PhysicaAI RF Solver Validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      experiment_mode:
+        description: "Select validation experiment mode"
+        required: true
+        default: "pilot"
+        type: choice
+        options:
+          - pilot
+          - full
+
+permissions:
+  contents: read
+
+jobs:
+  rf-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install scientific dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install \
+            numpy==1.26.4 \
+            scipy==1.13.1 \
+            pandas==2.2.3 \
+            scikit-rf==1.6.2 \
+            pytest==8.3.5
+          python -m pip install -e .
+          python -m pip check
+
+      - name: Capture environment
+        run: |
+          mkdir -p artifacts/environment
+          python --version > artifacts/environment/python.txt
+          python -m pip freeze > artifacts/environment/dependencies.txt
+          git rev-parse HEAD > artifacts/environment/git_commit.txt
+          lscpu > artifacts/environment/cpu.txt
+          uname -a > artifacts/environment/platform.txt
+
+      - name: Execute regression tests
+        run: |
+          python -m pytest -v \
+            --junitxml=artifacts/pytest-report.xml
+
+      - name: Execute RF validation experiment
+        env:
+          EXPERIMENT_MODE: ${{ inputs.experiment_mode }}
+        run: |
+          if [ "$EXPERIMENT_MODE" = "pilot" ]; then
+            python -m experiments.validate_rf_solver \
+              --pilot \
+              --output-dir artifacts/rf_validation
+          else
+            python -m experiments.validate_rf_solver \
+              --output-dir artifacts/rf_validation
+          fi
+
+      - name: Verify experimental artifacts
+        env:
+          EXPERIMENT_MODE: ${{ inputs.experiment_mode }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          import numpy as np
+
+          from domains.rf.reference import compare_reference
+          from domains.rf.validation import validate_physical_response
+          from experiments.validate_rf_solver import fingerprint
+
+          root = Path("artifacts/rf_validation")
+
+          config = json.loads(
+              (root / "configuration.json").read_text()
+          )
+
+          summary = json.loads(
+              (root / "summary.json").read_text()
+          )
+
+          records = json.loads(
+              (root / "records.json").read_text()
+          )
+
+          designs = json.loads(
+              (root / "designs.json").read_text()
+          )
+
+          mode = os.environ["EXPERIMENT_MODE"]
+
+          expected = 6 if mode == "pilot" else 450
+          points = 51 if mode == "pilot" else 201
+          design_count = 2 if mode == "pilot" else 50
+
+          assert len(records) == expected
+          assert summary["total_comparisons"] == expected
+          assert summary["passed_comparisons"] == expected
+          assert summary["completed_comparisons"] == expected
+          assert summary["failed_comparisons"] == 0
+
+          assert summary["frequency_evaluations"] == expected * points
+          assert summary["complex_element_comparisons"] == expected * points * 4
+
+          assert len(designs["designs"]) == design_count
+          assert designs["design_count"] == design_count
+          assert summary["unique_design_count"] == design_count
+
+          assert fingerprint(designs["designs"]) == designs["sha256"]
+          assert designs["sha256"] == summary["design_sha256"]
+
+          expected_keys = {
+              (
+                  design["design_id"],
+                  topology,
+                  impedance,
+              )
+              for design in designs["designs"]
+              for topology in config["topologies"]
+              for impedance in config["reference_impedances_ohm"]
+          }
+
+          actual_keys = {
+              (
+                  record["design_id"],
+                  record["topology"],
+                  record["reference_impedance_ohm"],
+              )
+              for record in records
+          }
+
+          assert actual_keys == expected_keys
+          assert len(actual_keys) == expected
+
+          with np.load(
+              root / "responses.npz",
+              allow_pickle=False,
+          ) as raw:
+
+              candidate = raw["candidate"]
+              reference = raw["reference"]
+              frequency = raw["frequency_hz"]
+              indices = raw["response_index"]
+
+              assert candidate.shape == (expected, points, 2, 2)
+              assert reference.shape == candidate.shape
+              assert frequency.shape == (points,)
+              assert np.all(np.diff(frequency) > 0)
+              assert np.isclose(frequency[0], config["frequency_min_hz"])
+              assert np.isclose(frequency[-1], config["frequency_max_hz"])
+
+              np.testing.assert_array_equal(
+                  indices,
+                  np.arange(expected),
+              )
+
+              assert np.all(np.isfinite(candidate))
+              assert np.all(np.isfinite(reference))
+
+              assert {
+                  record["response_index"]
+                  for record in records
+              } == set(range(expected))
+
+              for record in records:
+
+                  index = record["response_index"]
+
+                  assert record["status"] == "completed"
+                  assert record["passed"]
+
+                  np.testing.assert_allclose(
+                      candidate[index],
+                      reference[index],
+                      atol=config["absolute_tolerance"],
+                      rtol=config["relative_tolerance"],
+                  )
+
+                  comparison = compare_reference(
+                      candidate[index],
+                      reference[index],
+                  )
+
+                  for key, value in comparison.items():
+
+                      stored = record["comparison"][key]
+
+                      if value is None:
+                          assert stored is None
+                      else:
+                          assert np.isclose(
+                              value,
+                              stored,
+                              rtol=1e-10,
+                              atol=1e-15,
+                          )
+
+                  physical = validate_physical_response(
+                      candidate[index],
+                      config["physical_tolerance"],
+                  )
+
+                  assert physical["is_physically_consistent"]
+
+              actual_maximum_error = float(
+                  np.max(np.abs(candidate - reference))
+              )
+
+              assert np.isclose(
+                  actual_maximum_error,
+                  summary["maximum_absolute_error"],
+                  rtol=1e-10,
+                  atol=1e-15,
+              )
+
+          print("Experimental artifact validation passed.")
+          print(json.dumps(summary, indent=2))
+          PY
+
+      - name: Upload research artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: physica-ai-rf-validation-${{ inputs.experiment_mode }}
+          path: artifacts/
+          retention-days: 30
+          if-no-files-found: warn
