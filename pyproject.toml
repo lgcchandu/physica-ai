@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "physica-ai"
+version = "0.1.0"
+description = "Scientific machine learning and physics-aware neural surrogate modeling framework"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+license = {text = "MIT"}
+
+authors = [
+    {name = "Lohit Chandu Golli"}
+]
+
+dependencies = [
+    "numpy==1.26.4",
+    "scipy==1.13.1"
+]
+
+[tool.setuptools.packages.find]
+include = [
+    "domains*",
+    "simulation*",
+    "datasets*",
+    "models*",
+    "training*",
+    "adaptation*",
+    "evaluation*",
+    "uncertainty*",
+    "physics*",
+    "sensitivity*",
+    "optimization*",
+    "deployment*",
+    "experiments*"
+]
+namespaces = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
