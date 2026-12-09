@@ -7,13 +7,14 @@ from pathlib import Path
 
 from datasets.sampling import ParameterSpec
 
+from experiments.spatial_sampling_protocol import iter_spatial_sampling_results
+
 from experiments.sampling_protocol import (
     create_pilot_protocol,
     create_full_protocol,
     build_sampling_runs,
     validate_matched_budgets,
     verify_protocol_sobol_prefixes,
-    iter_spatial_sampling_results,
 )
 
 from experiments.frequency_convergence_study import (
