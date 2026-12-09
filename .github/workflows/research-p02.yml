@@ -1,0 +1,281 @@
+name: PhysicaAI P02 Sampling and Numerical Sensitivity
+
+on:
+  workflow_dispatch:
+    inputs:
+      experiment_mode:
+        description: "P02 experiment execution mode"
+        required: true
+        default: "pilot"
+        type: choice
+        options:
+          - pilot
+          - full
+
+permissions:
+  contents: read
+
+concurrency:
+  group: physica-ai-p02
+  cancel-in-progress: false
+
+jobs:
+  research-p02:
+    name: P02 Research Experiment
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      PYTHONHASHSEED: "0"
+      MPLBACKEND: Agg
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Upgrade package installation tools
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+
+      - name: Install CPU-only PyTorch
+        run: |
+          python -m pip install torch==2.6.0 \
+            --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install pinned research dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install -e .
+          python -m pip check
+
+      - name: Prepare artifact directories
+        run: |
+          mkdir -p artifacts/environment
+
+      - name: Record experimental environment
+        run: |
+          python --version > artifacts/environment/python.txt
+          python -m pip freeze > artifacts/environment/dependencies.txt
+          git rev-parse HEAD > artifacts/environment/git_commit.txt
+          git status --porcelain > artifacts/environment/git_status.txt
+          lscpu > artifacts/environment/cpu.txt
+          uname -a > artifacts/environment/platform.txt
+          free -h > artifacts/environment/memory.txt
+          df -h > artifacts/environment/storage.txt
+
+          echo "Experiment mode: ${{ inputs.experiment_mode }}"
+          echo "Git commit:"
+          cat artifacts/environment/git_commit.txt
+
+      - name: Verify source configuration availability
+        run: |
+          test -f configs/rf_dataset.json
+          test -f configs/rf_sampling_study.json
+
+          sha256sum \
+            configs/rf_dataset.json \
+            configs/rf_sampling_study.json \
+            > artifacts/environment/configuration_sha256.txt
+
+          cat artifacts/environment/configuration_sha256.txt
+
+      - name: Run complete automated regression suite
+        run: |
+          python -m pytest -v \
+            --junitxml=artifacts/pytest-report.xml
+
+      - name: Validate experiment module imports
+        run: |
+          python -m experiments.run_p02 --help
+          python -m experiments.verify_p02 --help
+
+      - name: Execute P02 research experiment
+        run: |
+          python -m experiments.run_p02 \
+            --mode "${{ inputs.experiment_mode }}" \
+            --output-dir artifacts/p02 \
+            --configuration configs/rf_sampling_study.json
+
+      - name: Independently verify experimental artifacts
+        run: |
+          python -m experiments.verify_p02 \
+            --input-dir artifacts/p02 \
+            --report artifacts/p02_verification.json
+
+      - name: Verify source configurations remain unchanged
+        run: |
+          sha256sum -c artifacts/environment/configuration_sha256.txt
+
+          git diff --exit-code -- \
+            configs/rf_dataset.json \
+            configs/rf_sampling_study.json
+
+      - name: Validate final experiment status
+        env:
+          EXPERIMENT_MODE: ${{ inputs.experiment_mode }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          mode = os.environ["EXPERIMENT_MODE"]
+
+          expected = {
+              "pilot": {
+                  "sampling": 12,
+                  "frequency": 36,
+                  "sensitivity": 108,
+                  "total": 156,
+              },
+              "full": {
+                  "sampling": 105,
+                  "frequency": 1680,
+                  "sensitivity": 2160,
+                  "total": 3945,
+              },
+          }[mode]
+
+          summary = json.loads(
+              Path("artifacts/p02/summary.json").read_text()
+          )
+
+          verification = json.loads(
+              Path("artifacts/p02_verification.json").read_text()
+          )
+
+          assert summary["experiment_id"] == "P02"
+          assert summary["mode"] == mode
+          assert summary["execution_completed"] is True
+
+          assert summary["sampling_configuration_count"] == expected["sampling"]
+          assert summary["frequency_comparison_count"] == expected["frequency"]
+          assert summary["sensitivity_comparison_count"] == expected["sensitivity"]
+
+          assert (
+              summary["total_primary_configurations_and_comparisons"]
+              == expected["total"]
+          )
+
+          assert verification["all_implemented_checks_passed"] is True
+          assert verification["mode"] == mode
+
+          assert (
+              verification["primary_configurations_and_comparisons"]
+              == expected["total"]
+          )
+
+          assert summary["figure_count"] == 6
+          assert summary["figure_file_count"] == 12
+
+          recorded_commit = Path(
+              "artifacts/environment/git_commit.txt"
+          ).read_text().strip()
+
+          assert summary["git_commit"] == recorded_commit
+          assert verification["git_commit"] == recorded_commit
+
+          print("P02 final experiment checks passed.")
+          print(json.dumps({
+              "mode": mode,
+              "sampling_configurations": expected["sampling"],
+              "frequency_comparisons": expected["frequency"],
+              "sensitivity_comparisons": expected["sensitivity"],
+              "total_primary_comparisons": expected["total"],
+              "git_commit": recorded_commit,
+          }, indent=2))
+          PY
+
+      - name: Generate GitHub research summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          summary = json.loads(
+              Path("artifacts/p02/summary.json").read_text()
+          )
+
+          verification = json.loads(
+              Path("artifacts/p02_verification.json").read_text()
+          )
+
+          sampling = verification["sampling_verification"]
+          numerical = verification["numerical_study_verification"]
+          manifest = verification["manifest_verification"]
+
+          lines = [
+              "# PhysicaAI P02 Research Results",
+              "",
+              f"**Mode:** {summary['mode']}",
+              "",
+              "**Measurement type:** Numerical simulation",
+              "",
+              "| Measurement | Observed value |",
+              "|---|---:|",
+              f"| Sampling configurations | {sampling['configuration_count']} |",
+              f"| Sampling point instances | {sampling['sample_instances']} |",
+              f"| Shared coverage probes | {sampling['shared_probe_count']} |",
+              f"| Recomputed sampling metrics | {sampling['recomputed_metric_checks']} |",
+              f"| Sobol prefix checks | {sampling['sobol_prefix_checks']} |",
+              f"| Frequency comparisons | {numerical['frequency_comparisons']} |",
+              f"| Sensitivity comparisons | {numerical['sensitivity_comparisons']} |",
+              f"| Matched physical designs | {numerical['matched_design_count']} |",
+              f"| Paired metric comparisons | {summary['paired_metric_comparison_count']} |",
+              f"| Verified artifact files | {manifest['verified_file_count']} |",
+              f"| Research figures | {summary['figure_count']} |",
+              f"| Figure exports | {summary['figure_file_count']} |",
+              "",
+              "## Verification",
+              "",
+              f"- Implemented checks passed: {verification['all_implemented_checks_passed']}",
+              f"- Git commit: `{summary['git_commit']}`",
+              f"- Manifest SHA-256: `{manifest['manifest_content_sha256']}`",
+              "",
+              "## Limitations",
+              "",
+              "- Results are numerical simulations, not laboratory measurements.",
+              "- Artifact verification does not independently rerun the RF solver.",
+              "- Frequency and sensitivity factorial coverage is checked.",
+              "- Statistical effect sizes require further independent review.",
+              "- Figure signatures are checked; visual inspection remains separate.",
+          ]
+
+          with open(
+              os.environ["GITHUB_STEP_SUMMARY"],
+              "a",
+              encoding="utf-8",
+          ) as handle:
+              handle.write("\n".join(lines) + "\n")
+          PY
+
+      - name: Report artifact storage usage
+        if: always()
+        run: |
+          if [ -d artifacts ]; then
+            du -sh artifacts
+            du -h --max-depth=2 artifacts | sort -h
+          fi
+
+      - name: Upload research artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: physica-ai-p02-${{ inputs.experiment_mode }}
+          path: artifacts/
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: warn
