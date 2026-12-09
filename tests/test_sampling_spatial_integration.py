@@ -5,9 +5,10 @@ import json
 import numpy as np
 import pytest
 
+from experiments.spatial_sampling_protocol import iter_spatial_sampling_results
+
 from experiments.sampling_protocol import (
     create_pilot_protocol,
-    iter_spatial_sampling_results,
 )
 
 from experiments.sampling_study import (
